@@ -430,51 +430,86 @@ calcPeriodStats(data, start, end, customerFilter) {
         });
         document.getElementById('dash-kpi-debt').innerText = totalGlobalDebt.toLocaleString('th-TH', {maximumFractionDigits:0});
 
-       // --- เริ่มโค้ดส่วน Top 10 ลูกค้า ---
-        const topCustomers = Object.entries(cur.custStats)
-            .map(([name, stat]) => ({ name, ...stat }))
+       // --- เริ่มโค้ดส่วน Top 10 ลูกค้า (ปรับปรุงสถิติตามการเปิดบิลตั้งต้น) ---
+        // 1. ดึงข้อมูลจาก cur.filtered มาจัดกลุ่มใหม่ เพื่อแยกยอด โอน, เงินสด, เครดิต
+        const custHistory = {};
+        cur.filtered.forEach(d => {
+            // ข้ามรายการที่เป็นการมา "ชำระหนี้ค้าง" ทีหลัง เพื่อเอาเฉพาะสถิติตอนเปิดบิลตั้งต้น
+            if (d.note === 'ชำระหนี้ค้าง') return; 
+            
+            const name = d.customerName || 'ไม่ระบุชื่อ';
+            if (!custHistory[name]) {
+                custHistory[name] = { name: name, rev: 0, vol: 0, cash: 0, transfer: 0, credit: 0, other: 0 };
+            }
+            
+            const c = custHistory[name];
+            c.rev += d.totalAmount;
+            c.vol += this.extractVolume(d.items); // ดึงน้ำหนัก/ปริมาณจากชื่อสินค้า
+
+            // เช็คว่าตอนเปิดบิล เลือกระบุการจ่ายเงินเป็นประเภทไหน
+            if (d.paymentMethod.includes('โอน')) c.transfer += d.totalAmount;
+            else if (d.paymentMethod.includes('เงินสด')) c.cash += d.totalAmount;
+            else if (d.paymentMethod.includes('รอชำระ') || d.paymentMethod === 'ชำระแล้ว (C)') c.credit += d.totalAmount;
+            else c.other += d.totalAmount; // กรณีเลือก "อื่นๆ"
+        });
+
+        // 2. จัดเรียงยอดขายจากมากไปน้อย และตัด 10 อันดับแรก
+        const topCustomers = Object.values(custHistory)
             .sort((a, b) => b.rev - a.rev)
             .slice(0, 10);
 
+        // 3. สร้างหน้าตาตาราง และ หลอดสีแสดงสัดส่วน
         document.getElementById('dash-top-customers').innerHTML = topCustomers.length ? topCustomers.map(c => {
-            // 1. คำนวณสัดส่วน % ของการจ่ายเงินแต่ละประเภท
             const total = c.rev > 0 ? c.rev : 1; 
-            const cashPct = Math.min((c.cashAmt / total) * 100, 100);
-            const creditPct = Math.min((c.creditAmt / total) * 100, 100);
-            const otherPct = Math.max(100 - cashPct - creditPct, 0);
+            const transferPct = (c.transfer / total) * 100;
+            const cashPct = (c.cash / total) * 100;
+            const creditPct = (c.credit / total) * 100;
+            const otherPct = (c.other / total) * 100;
             
-            const otherAmt = c.rev - c.cashAmt - c.creditAmt;
-
-            // 2. สร้างหลอดสี (Stacked Bar) และ Tooltip
+            // สร้างหลอดสี (Stacked Bar) และ Tooltip (ป็อปอัปสถิติ)
             const payBar = `
                 <div class="group relative w-24 mx-auto cursor-help">
                     <div class="flex h-2 w-full bg-gray-100 rounded-full overflow-hidden shadow-inner">
+                        ${transferPct > 0 ? `<div style="width: ${transferPct}%" class="bg-blue-500"></div>` : ''}
                         ${cashPct > 0 ? `<div style="width: ${cashPct}%" class="bg-emerald-500"></div>` : ''}
                         ${creditPct > 0 ? `<div style="width: ${creditPct}%" class="bg-amber-400"></div>` : ''}
                         ${otherPct > 0 ? `<div style="width: ${otherPct}%" class="bg-gray-400"></div>` : ''}
                     </div>
                     
-                    <div class="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 hidden group-hover:flex flex-col gap-1.5 w-max bg-gray-800/95 text-white text-[10px] px-3 py-2 rounded-lg shadow-xl z-50 pointer-events-none backdrop-blur-sm">
-                        <div class="flex justify-between gap-4 items-center">
-                            <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-500"></span> จ่ายแล้ว:</span>
-                            <span class="font-bold">${c.cashAmt.toLocaleString('th-TH')} ฿</span>
-                        </div>
-                        <div class="flex justify-between gap-4 items-center">
-                            <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-amber-400"></span> รอชำระ:</span>
-                            <span class="font-bold">${c.creditAmt.toLocaleString('th-TH')} ฿</span>
-                        </div>
-                        ${otherAmt > 0.01 ? `
-                        <div class="flex justify-between gap-4 items-center border-t border-gray-600 pt-1 mt-0.5">
-                            <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-gray-400"></span> อื่นๆ:</span>
-                            <span class="font-bold">${otherAmt.toLocaleString('th-TH')} ฿</span>
+                    <div class="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 hidden group-hover:flex flex-col gap-1.5 w-max bg-gray-800/95 text-white text-[10px] px-3 py-2.5 rounded-xl shadow-xl z-50 pointer-events-none backdrop-blur-sm">
+                        <div class="text-gray-300 font-bold border-b border-gray-600 pb-1.5 mb-1 text-center">สถิติตอนออกบิล</div>
+                        
+                        ${c.transfer > 0 ? `
+                        <div class="flex justify-between gap-5 items-center">
+                            <span class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-blue-500 shadow-[0_0_4px_#3b82f6]"></span> โอนเงิน:</span>
+                            <span class="font-bold">${c.transfer.toLocaleString('th-TH')} ฿</span>
                         </div>` : ''}
+                        
+                        ${c.cash > 0 ? `
+                        <div class="flex justify-between gap-5 items-center">
+                            <span class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_4px_#10b981]"></span> เงินสด:</span>
+                            <span class="font-bold">${c.cash.toLocaleString('th-TH')} ฿</span>
+                        </div>` : ''}
+                        
+                        ${c.credit > 0 ? `
+                        <div class="flex justify-between gap-5 items-center">
+                            <span class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-amber-400 shadow-[0_0_4px_#fbbf24]"></span> เครดิต (แปะโป้ง):</span>
+                            <span class="font-bold">${c.credit.toLocaleString('th-TH')} ฿</span>
+                        </div>` : ''}
+                        
+                        ${c.other > 0 ? `
+                        <div class="flex justify-between gap-5 items-center">
+                            <span class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-gray-400"></span> อื่นๆ:</span>
+                            <span class="font-bold">${c.other.toLocaleString('th-TH')} ฿</span>
+                        </div>` : ''}
+                        
                         <div class="absolute top-full left-1/2 -translate-x-1/2 border-4 border-transparent border-t-gray-800/95"></div>
                     </div>
                 </div>
             `;
 
-            return `<tr class="hover:bg-gray-50 transition-colors">
-                <td class="px-3 py-2 font-medium text-gray-700">${c.name || 'ไม่ระบุชื่อ'}</td>
+            return `<tr class="hover:bg-indigo-50/30 transition-colors">
+                <td class="px-3 py-2 font-medium text-gray-700">${c.name}</td>
                 <td class="px-3 py-2 text-right font-bold text-indigo-600">${c.rev.toLocaleString('th-TH', {maximumFractionDigits: 0})}</td>
                 <td class="px-3 py-2 text-center text-gray-600">${c.vol.toLocaleString('th-TH', {maximumFractionDigits: 1})}</td>
                 <td class="px-3 py-2 text-center align-middle">${payBar}</td>
