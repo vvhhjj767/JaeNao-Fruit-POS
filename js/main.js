@@ -520,54 +520,185 @@ const app = {
         api.post({ action: 'upload_pdf', fileName: `Receipt_${invId}.pdf`, fileData: base64, mimeType: 'application/pdf' }, true);
     },
 
+    // -------------------------------------------------------------
+    // ฟังก์ชัน printA5 ถูกปรับแต่งใหม่เพื่อให้รองรับการแบ่งหน้าอัตโนมัติ
+    // -------------------------------------------------------------
     async printA5(data, oldDebt) {
-        document.getElementById('r-name').innerText = data.customerName;
-        document.getElementById('r-inv').innerText = data.invoiceId;
-        
         const [py, pm, pd] = data.date.split('-');
-        document.getElementById('r-date').innerText = new Date(py, pm - 1, pd).toLocaleDateString('th-TH');
+        const formattedDate = new Date(py, pm - 1, pd).toLocaleDateString('th-TH');
         
-        document.getElementById('r-time').innerText = data.time;
-        document.getElementById('r-pay').innerText = data.paymentMethod;
-        document.getElementById('r-body').innerHTML = this.data.cart.map(i => `<tr><td>${i.name}</td><td style="text-align:right">${i.price}</td><td style="text-align:center">${i.qty||0}</td><td style="text-align:right">${(i.price*(i.qty||0)).toLocaleString()}</td></tr>`).join('');
-        document.getElementById('r-sub').innerText = document.getElementById('sum-subtotal').innerText;
-        document.getElementById('r-dep').innerText = document.getElementById('sum-deposit').innerText;
-        document.getElementById('r-disc').innerText = document.getElementById('inp-discount').value || '0.00';
-        document.getElementById('r-total').innerText = data.totalAmount.toLocaleString();
+        const subtotal = document.getElementById('sum-subtotal').innerText;
+        const deposit = document.getElementById('sum-deposit').innerText;
+        const discount = document.getElementById('inp-discount').value || '0.00';
+        const total = data.totalAmount.toLocaleString();
         
-        const qrSection = document.getElementById('r-qr-section');
+        let qrCanvas = null;
         if (data.paymentMethod.includes('โอน')) {
-            qrSection.classList.remove('hidden');
             let targetPromptPay = SHOP_PROMPTPAY_ID; 
             let bankName = "";
-            
             if (this.data.selectedBank && data.paymentMethod.includes(this.data.selectedBank)) { bankName = this.data.selectedBank; } 
             else { const match = data.paymentMethod.match(/โอน\((.*)\)/); if (match && match[1]) bankName = match[1].trim(); }
-
             if (bankName) {
                 const selectedBankObj = this.data.banks.find(b => b.name === bankName);
                 if (selectedBankObj && selectedBankObj.promptpay && selectedBankObj.promptpay.toString().trim() !== '') {
                     targetPromptPay = selectedBankObj.promptpay.toString().trim();
                 }
             }
-
             const payload = promptPayHelper.generate(targetPromptPay, data.totalAmount);
-            new QRious({ element: document.getElementById('promptpay-qr'), value: payload, size: 85, level: 'M' });
-        } else { qrSection.classList.add('hidden'); }
+            const tempQr = document.createElement('canvas');
+            new QRious({ element: tempQr, value: payload, size: 85, level: 'M' });
+            qrCanvas = tempQr.toDataURL();
+        }
 
-        const debtDiv = document.getElementById('r-debt-section');
-        if(data.paymentMethod === 'รอชำระ' || (oldDebt !== null && oldDebt > 0)) {
-            debtDiv.classList.remove('hidden');
-            if (oldDebt === null) { document.getElementById('r-debt-old').innerText = "(ออฟไลน์)"; document.getElementById('r-debt-new').innerText = "(รออัปเดต)"; }
-            else { document.getElementById('r-debt-old').innerText = oldDebt.toLocaleString(); let newDebt = oldDebt; if(data.paymentMethod === 'รอชำระ') newDebt += data.totalAmount; document.getElementById('r-debt-new').innerText = newDebt.toLocaleString(); }
-        } else { debtDiv.classList.add('hidden'); }
-        
-        const el = document.getElementById('receipt-render-area');
-        const canvas = await html2canvas(el, {scale:2});
-        const img = canvas.toDataURL('image/jpeg');
+        const hasDebt = data.paymentMethod === 'รอชำระ' || (oldDebt !== null && oldDebt > 0);
+        let oldDebtText = "", newDebtText = "";
+        if (hasDebt) {
+            if (oldDebt === null) { oldDebtText = "(ออฟไลน์)"; newDebtText = "(รออัปเดต)"; }
+            else { 
+                oldDebtText = oldDebt.toLocaleString(); 
+                let newDebt = oldDebt; 
+                if(data.paymentMethod === 'รอชำระ') newDebt += data.totalAmount; 
+                newDebtText = newDebt.toLocaleString(); 
+            }
+        }
+
+        // --- ระบบ Pagination (หน้าละ 20 รายการ) ---
+        const itemsPerPage = 20;
+        const items = this.data.cart.length > 0 ? this.data.cart : [];
+        let totalPages = Math.ceil(items.length / itemsPerPage);
+        if (totalPages === 0) totalPages = 1;
+
+        // สร้างพื้นที่หลอกสำหรับวาด HTML เป็น Canvas
+        const renderContainer = document.createElement('div');
+        renderContainer.style.position = 'fixed';
+        renderContainer.style.left = '-9999px';
+        renderContainer.style.top = '0';
+        document.body.appendChild(renderContainer);
+
         const pdf = new jspdf.jsPDF({orientation:'p', unit:'mm', format:'a5'});
-        const w = pdf.internal.pageSize.getWidth();
-        pdf.addImage(img, 'JPEG', 0, 0, w, (canvas.height * w) / canvas.width);
+        const pdfW = pdf.internal.pageSize.getWidth();
+
+        // วนลูปสร้างทีละหน้า
+        for (let page = 1; page <= totalPages; page++) {
+            const startIdx = (page - 1) * itemsPerPage;
+            const endIdx = startIdx + itemsPerPage;
+            const pageItems = items.slice(startIdx, endIdx);
+
+            // 1. ส่วนหัวบิล (Header แสดงทุกแผ่น)
+            const headerHTML = `
+                <div class="rec-header-row">
+                    <div class="rec-header-left">
+                        <div class="rec-title-th">ใบเสร็จรับเงิน</div>
+                        <div class="rec-title-en">RECEIPT</div>
+                        <div class="rec-meta"><b>เลขที่:</b> ${data.invoiceId}<br><b>วันที่:</b> ${formattedDate} ${data.time}</div>
+                    </div>
+                    <div class="rec-header-right">
+                        <div class="rec-shop-name">ผลไม้ By เจ๊เนาว์</div>
+                        <div class="rec-shop-info">ตลาดเมืองใหม่ จ.เชียงใหม่<br>โทร. 081-114-7477</div>
+                    </div>
+                </div>
+                <div class="rec-customer-row"><div><b>ลูกค้า:</b> ${data.customerName}</div><div><b>ชำระโดย:</b> ${data.paymentMethod}</div></div>
+            `;
+
+            // 2. ส่วนรายการสินค้า (Items)
+            const itemsHTML = `
+                <table class="rec-items-table">
+                    <thead><tr><th style="width:55%">รายการ</th><th style="width:15%;text-align:right">ราคา</th><th style="width:15%;text-align:center">จำนวน</th><th style="width:15%;text-align:right">รวม</th></tr></thead>
+                    <tbody>
+                        ${pageItems.map(i => `<tr><td>${i.name}</td><td style="text-align:right">${i.price}</td><td style="text-align:center">${i.qty||0}</td><td style="text-align:right">${(i.price*(i.qty||0)).toLocaleString()}</td></tr>`).join('')}
+                    </tbody>
+                </table>
+            `;
+
+            // 3. ส่วนท้าย (Footer) จะมีเนื้อหาต่างกันตามแผ่น
+            let footerHTML = '';
+            
+            if (page === totalPages) {
+                // แผ่นสุดท้าย - แสดงสรุปยอดทั้งหมด สแกนจ่าย และสถานะหนี้
+                let qrHTML = qrCanvas ? `
+                    <div style="text-align: center; margin-bottom: 4px; margin-left: 1.5cm; position: relative; top: -0.3cm;">
+                        <div style="font-size: 8pt; font-weight: bold; color: #059669; margin-bottom: 0.2cm;">สแกนเพื่อชำระเงิน</div>
+                        <img src="${qrCanvas}" style="margin: 0 auto; display: block; width: 85px; height: 85px;">
+                    </div>
+                ` : `<div style="width: 85px; margin-left: 1.5cm;"></div>`;
+
+                let debtHTML = hasDebt ? `
+                    <div class="rec-debt-box" style="position: relative; top: -0.5cm;">
+                        <div class="rec-debt-row"><span class="rec-debt-label">ยอดคงค้างเก่ายกมา:</span><span class="rec-debt-val">${oldDebtText}</span></div>
+                        <div class="rec-debt-row" style="color:#dc2626"><span class="rec-debt-label">ยอดคงค้างสุทธิ:</span><span class="rec-debt-val">${newDebtText}</span></div>
+                    </div>
+                ` : ``;
+
+                footerHTML = `
+                    <div class="rec-total-box" style="justify-content: space-between; align-items: flex-end; margin-top: 5px; padding-top: 5px;">
+                        ${qrHTML}
+                        <table class="rec-total-table" style="margin-left: auto; margin-bottom: 0.5cm;">
+                            <tr><td>รวมเงินสินค้า:</td><td width="35%">${subtotal}</td></tr>
+                            <tr><td style="color:blue">บวก ค่ามัดจำ:</td><td style="color:blue">+${deposit}</td></tr>
+                            <tr><td style="color:red">ลบ ส่วนหักลด:</td><td style="color:red">-${discount}</td></tr>
+                            <tr><td colspan="2"><div class="rec-net-price">${total}</div></td></tr>
+                        </table>
+                    </div>
+                    ${debtHTML}
+                    <div class="rec-footer-msg">ขอบคุณที่อุดหนุนครับ / Thank you<br>Powered by JAE-solution</div>
+                `;
+            } else {
+                // แผ่นที่ไม่ใช่หน้าสุดท้าย
+                footerHTML = `
+                    <div style="text-align:center; margin-top: 20px; font-size: 9pt; color: #666; font-style: italic;">
+                        ( มีรายการต่อหน้าถัดไป... )
+                    </div>
+                `;
+            }
+
+            // ตัวแสดงเลขแผ่น มุมซ้ายล่าง
+            const pageIndicatorHTML = `
+                <div style="position: absolute; bottom: 8mm; left: 8mm; font-size: 8pt; color: #666; font-weight: bold;">
+                    แผ่นที่ ${page}/${totalPages}
+                </div>
+            `;
+
+            // ประกอบเป็นหน้า A5 ใน HTML จำลอง
+            const pageDiv = document.createElement('div');
+            pageDiv.style.width = '148mm';
+            pageDiv.style.minHeight = '210mm';
+            pageDiv.style.background = 'white';
+            pageDiv.style.padding = '6mm 8mm';
+            pageDiv.style.boxSizing = 'border-box';
+            pageDiv.style.fontSize = '9pt';
+            pageDiv.style.lineHeight = '1.3';
+            pageDiv.style.color = '#1f2937';
+            pageDiv.style.position = 'relative';
+            pageDiv.style.fontFamily = "'Prompt', sans-serif";
+            
+            pageDiv.innerHTML = `
+                ${headerHTML}
+                ${itemsHTML}
+                ${footerHTML}
+                ${pageIndicatorHTML}
+            `;
+
+            // เพิ่มเข้า DOM
+            renderContainer.innerHTML = '';
+            renderContainer.appendChild(pageDiv);
+
+            // รอจังหวะนึงเพื่อให้ Browser วาด Font และ Layout เสร็จ
+            await new Promise(r => setTimeout(r, 50));
+
+            // แปลงเป็นรูปภาพและนำไปใส่ใน PDF
+            const canvas = await html2canvas(pageDiv, {scale:2});
+            const img = canvas.toDataURL('image/jpeg');
+            
+            if (page > 1) {
+                pdf.addPage();
+            }
+            pdf.addImage(img, 'JPEG', 0, 0, pdfW, (canvas.height * pdfW) / canvas.width);
+        }
+
+        // ล้างขยะหลังพิมพ์เสร็จ
+        document.body.removeChild(renderContainer);
+
+        // บันทึกและส่งไปยัง Cloud
         pdf.save(`${data.invoiceId}.pdf`);
         this.uploadPdf(data.invoiceId, pdf.output('datauristring').split(',')[1]);
     }
