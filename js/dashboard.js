@@ -329,7 +329,8 @@ Object.assign(app, {
         return debtMap;
     },
 calcPeriodStats(data, start, end, customerFilter) {
-        let rev = 0, vol = 0, cashCollected = 0, cashSales = 0, cashDebt = 0;
+        // เพิ่มตัวแปร productRev เพื่อเก็บเฉพาะค่าสินค้า
+        let rev = 0, vol = 0, productRev = 0, cashCollected = 0, cashSales = 0, cashDebt = 0;
         const trendMap = {}, custStats = {}, debtPaidByCust = {}; 
         let minPrice = Infinity, maxPrice = -Infinity;
 
@@ -340,8 +341,6 @@ calcPeriodStats(data, start, end, customerFilter) {
             return true;
         });
 
-        // ---------------------------------------------------------
-        // ส่วนที่เพิ่มใหม่: เติมวันที่ให้เต็มโครงสร้างเพื่อให้กราฟแสดงวันแบบต่อเนื่อง (แม้ไม่มีข้อมูล)
         let effStart = start;
         let localNow = new Date(new Date().getTime() - (new Date().getTimezoneOffset() * 60000)).toISOString().slice(0, 10);
         let effEnd = (end === '9999-12-31' || !end) ? localNow : end;
@@ -359,7 +358,6 @@ calcPeriodStats(data, start, end, customerFilter) {
                 curr.setDate(curr.getDate() + 1);
             }
         }
-        // ---------------------------------------------------------
 
         filtered.forEach(d => {
             if (!trendMap[d.date]) trendMap[d.date] = { rev: 0, vol: 0 };
@@ -368,25 +366,49 @@ calcPeriodStats(data, start, end, customerFilter) {
                 if(!debtPaidByCust[d.customerName]) debtPaidByCust[d.customerName] = 0;
                 debtPaidByCust[d.customerName] += d.totalAmount;
             } else {
-                rev += d.totalAmount; const v = this.extractVolume(d.items); vol += v;
-                trendMap[d.date].rev += d.totalAmount; trendMap[d.date].vol += v;
+                rev += d.totalAmount; 
+                
+                // --- แกะยอดเงินและน้ำหนักจากรายการสินค้าตรงๆ ไม่สนมัดจำ/ส่วนลด ---
+                let currentVol = 0;
+                let currentProdRev = 0;
+                const regex = /\(([\d.]+)\s*x\s*([\d.]+)\)/g; 
+                let match;
+                while ((match = regex.exec(d.items)) !== null) { 
+                    const q = parseFloat(match[1]) || 0; // น้ำหนัก
+                    const p = parseFloat(match[2]) || 0; // ราคาตั้งต้น
+                    currentVol += q;
+                    currentProdRev += (q * p);
+                }
+                
+                vol += currentVol;
+                productRev += currentProdRev;
+                
+                trendMap[d.date].rev += d.totalAmount; 
+                trendMap[d.date].vol += currentVol;
 
                 if (d.paymentMethod.includes('เงินสด') || d.paymentMethod.includes('โอน')) { cashCollected += d.totalAmount; cashSales += d.totalAmount; }
-                if (v > 0) { const price = d.totalAmount / v; if(price < minPrice) minPrice = price; if(price > maxPrice) maxPrice = price; }
+                
+                // --- คำนวณราคาต่ำสุด-สูงสุดจากราคาสินค้าจริงๆ (ไม่เอายอดบิลมาหาร) ---
+                if (currentVol > 0) { 
+                    const unitPrice = currentProdRev / currentVol; 
+                    if(unitPrice < minPrice) minPrice = unitPrice; 
+                    if(unitPrice > maxPrice) maxPrice = unitPrice; 
+                }
 
                 if(!custStats[d.customerName]) custStats[d.customerName] = { rev: 0, vol: 0, cashAmt: 0, creditAmt: 0 };
-                custStats[d.customerName].rev += d.totalAmount; custStats[d.customerName].vol += v;
+                custStats[d.customerName].rev += d.totalAmount; custStats[d.customerName].vol += currentVol;
                 if (d.paymentMethod.includes('เงินสด') || d.paymentMethod.includes('โอน')) custStats[d.customerName].cashAmt += d.totalAmount;
                 if (d.paymentMethod.includes('รอชำระ')) custStats[d.customerName].creditAmt += d.totalAmount;
             }
         });
         if(minPrice === Infinity) { minPrice = 0; maxPrice = 0; }
-        return { rev, vol, cashCollected, cashSales, cashDebt, minPrice, maxPrice, trendMap, custStats, debtPaidByCust, filtered };
+        
+        // ส่งคืนค่า productRev กลับไปด้วย
+        return { rev, vol, productRev, cashCollected, cashSales, cashDebt, minPrice, maxPrice, trendMap, custStats, debtPaidByCust, filtered };
     },
-
     renderDashboard(startDate, endDate, customerFilter = '') {
         const cur = this.calcPeriodStats(this.data.reportData, startDate, endDate, customerFilter);
-        const avgPrice = cur.vol > 0 ? (cur.rev / cur.vol) : 0;
+        const avgPrice = cur.vol > 0 ? (cur.productRev / cur.vol) : 0;
         const prevDates = this.getPrevPeriodDates(this.currentDashFilter, startDate, endDate);
         const prev = this.calcPeriodStats(this.data.reportData, prevDates.pStart, prevDates.pEnd, customerFilter);
 
