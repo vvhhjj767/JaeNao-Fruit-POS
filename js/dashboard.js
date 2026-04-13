@@ -477,37 +477,33 @@ calcPeriodStats(data, start, end, customerFilter) {
                     </div>
                     
                     <div class="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 hidden group-hover:flex flex-col gap-1.5 w-max bg-gray-800/95 text-white text-[10px] px-3 py-2.5 rounded-xl shadow-xl z-50 pointer-events-none backdrop-blur-sm">
-                        <div class="text-gray-300 font-bold border-b border-gray-600 pb-1.5 mb-1 text-center">สถิติตอนออกบิล</div>
+                        <div class="text-gray-300 font-bold border-b border-gray-600 pb-1.5 mb-1 text-center">สัดส่วนตอนออกบิล</div>
                         
-                        ${c.transfer > 0 ? `
                         <div class="flex justify-between gap-5 items-center">
                             <span class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-blue-500 shadow-[0_0_4px_#3b82f6]"></span> โอนเงิน:</span>
-                            <span class="font-bold">${c.transfer.toLocaleString('th-TH')} ฿</span>
-                        </div>` : ''}
+                            <span class="font-bold">${transferPct.toFixed(0)}%</span>
+                        </div>
                         
-                        ${c.cash > 0 ? `
                         <div class="flex justify-between gap-5 items-center">
                             <span class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_4px_#10b981]"></span> เงินสด:</span>
-                            <span class="font-bold">${c.cash.toLocaleString('th-TH')} ฿</span>
-                        </div>` : ''}
+                            <span class="font-bold">${cashPct.toFixed(0)}%</span>
+                        </div>
                         
-                        ${c.credit > 0 ? `
                         <div class="flex justify-between gap-5 items-center">
                             <span class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-amber-400 shadow-[0_0_4px_#fbbf24]"></span> เครดิต (แปะโป้ง):</span>
-                            <span class="font-bold">${c.credit.toLocaleString('th-TH')} ฿</span>
-                        </div>` : ''}
+                            <span class="font-bold">${creditPct.toFixed(0)}%</span>
+                        </div>
                         
-                        ${c.other > 0 ? `
+                        ${otherPct > 0 ? `
                         <div class="flex justify-between gap-5 items-center">
                             <span class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-gray-400"></span> อื่นๆ:</span>
-                            <span class="font-bold">${c.other.toLocaleString('th-TH')} ฿</span>
+                            <span class="font-bold">${otherPct.toFixed(0)}%</span>
                         </div>` : ''}
                         
                         <div class="absolute top-full left-1/2 -translate-x-1/2 border-4 border-transparent border-t-gray-800/95"></div>
                     </div>
                 </div>
             `;
-
             return `<tr class="hover:bg-indigo-50/30 transition-colors">
                 <td class="px-3 py-2 font-medium text-gray-700">${c.name}</td>
                 <td class="px-3 py-2 text-right font-bold text-indigo-600">${c.rev.toLocaleString('th-TH', {maximumFractionDigits: 0})}</td>
