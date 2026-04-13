@@ -430,32 +430,57 @@ calcPeriodStats(data, start, end, customerFilter) {
         });
         document.getElementById('dash-kpi-debt').innerText = totalGlobalDebt.toLocaleString('th-TH', {maximumFractionDigits:0});
 
-        // --- เริ่มโค้ดส่วน Top 10 ลูกค้า ---
+       // --- เริ่มโค้ดส่วน Top 10 ลูกค้า ---
         const topCustomers = Object.entries(cur.custStats)
             .map(([name, stat]) => ({ name, ...stat }))
-            .sort((a, b) => b.rev - a.rev) // เรียงลำดับยอดขาย (Revenue) จากมากไปน้อย
-            .slice(0, 10); // เอาแค่ 10 อันดับแรก
+            .sort((a, b) => b.rev - a.rev)
+            .slice(0, 10);
 
         document.getElementById('dash-top-customers').innerHTML = topCustomers.length ? topCustomers.map(c => {
-            // คำนวณป้ายกำกับวิธีจ่ายเงิน
-            let payBadge = '';
-            if (c.creditAmt > 0 && c.cashAmt === 0) {
-                payBadge = '<span class="bg-amber-100 text-amber-700 px-2 py-1 rounded text-[10px] font-bold">เครดิต</span>';
-            } else if (c.creditAmt > 0 && c.cashAmt > 0) {
-                payBadge = '<span class="bg-blue-100 text-blue-700 px-2 py-1 rounded text-[10px] font-bold">ผสม</span>';
-            } else {
-                payBadge = '<span class="bg-emerald-100 text-emerald-700 px-2 py-1 rounded text-[10px] font-bold">เงินสด/โอน</span>';
-            }
+            // 1. คำนวณสัดส่วน % ของการจ่ายเงินแต่ละประเภท
+            const total = c.rev > 0 ? c.rev : 1; 
+            const cashPct = Math.min((c.cashAmt / total) * 100, 100);
+            const creditPct = Math.min((c.creditAmt / total) * 100, 100);
+            const otherPct = Math.max(100 - cashPct - creditPct, 0);
+            
+            const otherAmt = c.rev - c.cashAmt - c.creditAmt;
+
+            // 2. สร้างหลอดสี (Stacked Bar) และ Tooltip
+            const payBar = `
+                <div class="group relative w-24 mx-auto cursor-help">
+                    <div class="flex h-2 w-full bg-gray-100 rounded-full overflow-hidden shadow-inner">
+                        ${cashPct > 0 ? `<div style="width: ${cashPct}%" class="bg-emerald-500"></div>` : ''}
+                        ${creditPct > 0 ? `<div style="width: ${creditPct}%" class="bg-amber-400"></div>` : ''}
+                        ${otherPct > 0 ? `<div style="width: ${otherPct}%" class="bg-gray-400"></div>` : ''}
+                    </div>
+                    
+                    <div class="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 hidden group-hover:flex flex-col gap-1.5 w-max bg-gray-800/95 text-white text-[10px] px-3 py-2 rounded-lg shadow-xl z-50 pointer-events-none backdrop-blur-sm">
+                        <div class="flex justify-between gap-4 items-center">
+                            <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-500"></span> จ่ายแล้ว:</span>
+                            <span class="font-bold">${c.cashAmt.toLocaleString('th-TH')} ฿</span>
+                        </div>
+                        <div class="flex justify-between gap-4 items-center">
+                            <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-amber-400"></span> รอชำระ:</span>
+                            <span class="font-bold">${c.creditAmt.toLocaleString('th-TH')} ฿</span>
+                        </div>
+                        ${otherAmt > 0.01 ? `
+                        <div class="flex justify-between gap-4 items-center border-t border-gray-600 pt-1 mt-0.5">
+                            <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-gray-400"></span> อื่นๆ:</span>
+                            <span class="font-bold">${otherAmt.toLocaleString('th-TH')} ฿</span>
+                        </div>` : ''}
+                        <div class="absolute top-full left-1/2 -translate-x-1/2 border-4 border-transparent border-t-gray-800/95"></div>
+                    </div>
+                </div>
+            `;
 
             return `<tr class="hover:bg-gray-50 transition-colors">
                 <td class="px-3 py-2 font-medium text-gray-700">${c.name || 'ไม่ระบุชื่อ'}</td>
                 <td class="px-3 py-2 text-right font-bold text-indigo-600">${c.rev.toLocaleString('th-TH', {maximumFractionDigits: 0})}</td>
                 <td class="px-3 py-2 text-center text-gray-600">${c.vol.toLocaleString('th-TH', {maximumFractionDigits: 1})}</td>
-                <td class="px-3 py-2 text-center">${payBadge}</td>
+                <td class="px-3 py-2 text-center align-middle">${payBar}</td>
             </tr>`;
         }).join('') : `<tr><td colspan="4" class="px-3 py-4 text-center text-gray-400 italic">ไม่มีข้อมูลการซื้อขายในช่วงเวลานี้</td></tr>`;
         // --- จบโค้ดส่วน Top 10 ลูกค้า ---
-
         const todayObj = new Date();
         // ดึงตัวแปร billCount ออกมาใช้
         const topDebtors = Object.entries(debtorBalances).map(([name, data]) => ({ name, amt: data.total, date: data.oldestDate, billCount: data.billCount })).sort((a,b) => b.amt - a.amt).slice(0, 10);
