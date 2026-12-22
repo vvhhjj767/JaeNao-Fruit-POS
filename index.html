@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ผลไม้ By เจ๊เนาว์ - ระบบจัดการหน้าร้าน</title>
+    
+    <!-- PWA Meta Tags & iOS Support -->
+    <meta name="theme-color" content="#065f46">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="เจ๊เนาว์ POS">
+    <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+    <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+    <link rel="apple-touch-icon" sizes="192x192" href="icons/icon-192.png">
+    <link rel="manifest" href="manifest.json">
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class'
+        }
+    </script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js"></script>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="h-screen flex flex-col bg-slate-50">
+
+<nav class="glass-nav text-white px-6 py-3 shadow-lg fixed w-full top-0 z-50 transition-all">
+    <div class="container mx-auto flex justify-between items-center">
+        <div class="flex items-center gap-4">
+            <div class="w-12 h-12 bg-white text-emerald-600 rounded-full flex items-center justify-center font-bold text-2xl shadow-md border-2 border-emerald-100">
+                <i class="fa-solid fa-leaf"></i>
+            </div>
+            <div>
+                <h1 class="text-xl font-bold tracking-wide leading-none text-white drop-shadow-md">ผลไม้ By เจ๊เนาว์</h1>
+                <p class="text-xs text-emerald-100 font-medium opacity-90">ระบบจัดการหน้าร้าน</p>
+            </div>
+        </div>
+        <div class="flex items-center gap-3">
+            <div id="offline-indicator" class="hidden flex items-center gap-2 bg-amber-500 hover:bg-amber-600 text-white px-4 py-1.5 rounded-full shadow-lg cursor-pointer transition transform hover:scale-105" onclick="queueManager.sync()">
+                <i class="fa-solid fa-cloud-arrow-up animate-bounce"></i>
+                <span class="text-xs font-bold">รอส่ง <span id="offline-count">0</span> รายการ</span>
+            </div>
+            <div class="text-sm bg-black/20 backdrop-blur-md px-5 py-2 rounded-full border border-white/20 flex items-center gap-2 shadow-inner text-white font-medium">
+                <i class="fa-regular fa-clock text-emerald-200"></i> <span id="current-datetime"></span>
+            </div>
+            <button id="pwa-install-btn" style="display: none;" onclick="pwaManager.install()" title="ติดตั้งแอปพลิเคชัน" class="w-9 h-9 bg-amber-500 hover:bg-amber-600 text-white rounded-full flex items-center justify-center transition-all animate-pulse">
+                <i class="fa-solid fa-download text-sm"></i>
+            </button>
+            <button onclick="ui.openModal('settings-modal')" title="ตั้งค่าระบบ" class="w-9 h-9 bg-white/15 hover:bg-white/25 rounded-full flex items-center justify-center transition-all">
+                <i class="fa-solid fa-gear text-white text-sm"></i>
+            </button>
+        </div>
+    </div>
+</nav>
+
+<div class="container mx-auto p-4 md:p-6 mt-20 mb-10 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <div class="lg:col-span-8 space-y-6">
+        <div class="modern-card p-6">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-5">
+                <div>
+                    <label class="text-xs font-bold text-gray-400 mb-2 block uppercase tracking-wide">เลขที่ใบเสร็จ</label>
+                    <div class="relative group">
+                        <i class="fa-solid fa-hashtag absolute left-4 top-3.5 text-emerald-400"></i>
+                        <input type="text" id="inv-no" class="custom-input w-full pl-10 p-3 border border-gray-200 rounded-xl bg-gray-50 text-gray-600 font-mono text-sm font-semibold" readonly>
+                    </div>
+                </div>
+                <div>
+                    <label class="text-xs font-bold text-gray-400 mb-2 block uppercase tracking-wide">วันที่ทำรายการ</label>
+                    <input type="date" id="inv-date" class="custom-input w-full p-3 border border-gray-200 rounded-xl text-sm text-gray-700 font-medium">
+                </div>
+            </div>
+            <div>
+                <label class="text-xs font-bold text-emerald-600 mb-2 block uppercase tracking-wide">ชื่อลูกค้า <span class="text-red-400">*</span></label>
+                <div class="flex gap-3">
+                    <div class="relative flex-1 group">
+                        <i class="fa-solid fa-user absolute left-4 top-3.5 text-gray-400"></i>
+                        <input type="text" id="cust-name" list="customer-list" autocomplete="off" placeholder="ค้นหาหรือระบุชื่อลูกค้า..." class="custom-input w-full pl-10 p-3 border border-gray-200 rounded-xl font-medium text-gray-700 placeholder-gray-400">
+                        <datalist id="customer-list"></datalist>
+                    </div>
+                    <button onclick="app.checkDebt()" class="bg-gray-100 hover:bg-gray-200 text-gray-600 px-6 rounded-xl font-bold text-sm transition-all flex items-center gap-2 shadow-sm border border-gray-200">
+                        <i class="fa-solid fa-magnifying-glass"></i> เช็คหนี้
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div class="modern-card flex flex-col min-h-[500px] overflow-hidden">
+            <div class="p-5 bg-gradient-to-r from-gray-50 to-white border-b border-gray-100 flex justify-between items-center">
+                <h3 class="font-bold text-gray-700 text-lg flex items-center gap-3">
+                    <span class="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-600 flex items-center justify-center text-sm"><i class="fa-solid fa-basket-shopping"></i></span>
+                    รายการสินค้า
+                </h3>
+                <button onclick="app.addRow()" class="bg-emerald-600 text-white px-5 py-2.5 rounded-xl hover:bg-emerald-700 text-sm font-bold shadow-lg shadow-emerald-200 transition-all flex items-center gap-2 transform active:scale-95">
+                    <i class="fa-solid fa-plus"></i> เพิ่มรายการ
+                </button>
+            </div>
+            <div class="flex-1 overflow-auto p-4">
+                <table class="w-full text-sm border-separate border-spacing-y-2">
+                    <thead class="text-gray-400 font-semibold text-xs uppercase tracking-wider sticky top-0 bg-white z-10">
+                        <tr>
+                            <th class="pb-2 text-left w-[35%] pl-2">สินค้า</th>
+                            <th class="pb-2 text-right w-[15%]">ราคา</th>
+                            <th class="pb-2 text-center w-[15%]">จำนวน</th>
+                            <th class="pb-2 text-center w-[15%]">
+                                <div class="relative cursor-pointer group w-full mx-auto" title="คลิกเพื่อปรับมัดจำทั้งหมด">
+                                    <span class="hover:text-emerald-600 transition-colors border-b border-dashed border-gray-300">มัดจำ</span>
+                                    <select id="bulk-deposit-select" onchange="app.setAllDeposit(this.value)" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer">
+                                        <option value="">-- ปรับทั้งหมด --</option>
+                                        <option value="0">ไม่มัดจำ</option>
+                                        <option value="100">100</option>
+                                        <option value="200">200</option>
+                                    </select>
+                                </div>
+                            </th>
+                            <th class="pb-2 text-right w-[15%] pr-2">รวม</th>
+                            <th class="w-[5%]"></th>
+                        </tr>
+                    </thead>
+                    <tbody id="cart-body"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="lg:col-span-4 space-y-6">
+        <div class="grid grid-cols-2 gap-4">
+            <button onclick="ui.openModal('product-modal')" class="modern-card p-4 hover:shadow-lg hover:-translate-y-1 transition-all flex flex-col items-center justify-center gap-2 group cursor-pointer">
+                <div class="w-12 h-12 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center text-xl group-hover:bg-blue-600 group-hover:text-white transition-all shadow-sm"><i class="fa-solid fa-boxes-stacked"></i></div>
+                <span class="text-xs font-bold text-gray-600 group-hover:text-blue-700">สต็อกสินค้า</span>
+            </button>
+            <button onclick="app.loadReport(); ui.openModal('report-modal')" class="modern-card p-4 hover:shadow-lg hover:-translate-y-1 transition-all flex flex-col items-center justify-center gap-2 group cursor-pointer">
+                <div class="w-12 h-12 bg-purple-50 text-purple-600 rounded-2xl flex items-center justify-center text-xl group-hover:bg-purple-600 group-hover:text-white transition-all shadow-sm"><i class="fa-solid fa-chart-pie"></i></div>
+                <span class="text-xs font-bold text-gray-600 group-hover:text-purple-700">รายงานขาย</span>
+            </button>
+            <div class="col-span-2 flex gap-3">
+                <button onclick="ui.openModal('debt-modal')" class="flex-1 modern-card p-4 bg-gradient-to-r from-amber-50 to-orange-50 hover:shadow-lg hover:-translate-y-1 transition-all flex items-center justify-center gap-4 group cursor-pointer border-amber-100/50">
+                    <div class="w-10 h-10 bg-white text-amber-500 rounded-xl flex items-center justify-center text-lg shadow-sm group-hover:scale-110 transition-transform"><i class="fa-solid fa-hand-holding-dollar"></i></div>
+                    <span class="text-sm font-bold text-amber-800">รับชำระหนี้ค้าง</span>
+                </button>
+            </div>
+        </div>
+
+        <div class="modern-card p-6 relative overflow-hidden bg-white">
+            <div class="absolute -top-6 -right-6 opacity-[0.03] pointer-events-none"><i class="fa-solid fa-cash-register text-9xl"></i></div>
+            <div class="space-y-3 mb-6 relative z-10">
+                <div class="flex justify-between items-center text-gray-500 text-sm">
+                    <span>รวมเงินสินค้า</span>
+                    <span class="font-bold text-gray-800 text-base" id="sum-subtotal">0.00</span>
+                </div>
+                <div class="flex justify-between items-center text-blue-600 text-sm pb-1">
+                    <span><i class="fa-solid fa-circle-plus text-[10px] mr-1"></i> บวก ค่ามัดจำรวม</span>
+                    <div class="flex items-center gap-1">
+                        <span class="font-bold">+</span>
+                        <span class="font-bold text-base" id="sum-deposit">0.00</span>
+                    </div>
+                </div>
+                <div class="flex justify-between items-center text-red-500 text-sm pb-4 border-b border-dashed border-gray-200">
+                    <span><i class="fa-solid fa-basket-shopping text-[10px] mr-1"></i> หักคืนค่าตะกร้า</span>
+                    <div class="flex items-center gap-1 bg-red-50 px-2 py-1 rounded-lg">
+                        <span class="font-bold">-</span>
+                        <input type="number" id="inp-discount" class="w-20 text-right bg-transparent border-none text-red-600 outline-none font-bold placeholder-red-300 text-sm" placeholder="0" oninput="app.renderCart()" min="0">
+                    </div>
+                </div>
+                <div class="flex justify-between items-end pt-2">
+                    <span class="font-bold text-gray-800 text-lg">ยอดสุทธิ</span>
+                    <span class="text-5xl font-bold text-emerald-600 tracking-tight leading-none drop-shadow-sm" id="sum-total">0.00</span>
+                </div>
+            </div>
+
+            <p class="text-xs font-bold text-gray-400 uppercase mb-3 relative z-10 tracking-wide">ช่องทางชำระเงิน</p>
+            <div class="grid grid-cols-2 gap-3 mb-4 relative z-10">
+                <div class="payment-option active rounded-2xl p-3 cursor-pointer select-none flex flex-col items-center justify-center gap-2 h-20" onclick="app.setPayment('เงินสด', this)">
+                    <i class="fa-solid fa-money-bill-wave text-2xl mb-1"></i>
+                    <span class="text-xs font-bold">เงินสด</span>
+                </div>
+                <div class="payment-option rounded-2xl p-3 cursor-pointer select-none flex flex-col items-center justify-center gap-2 h-20" onclick="app.setPayment('โอน (QR Code)', this)">
+                    <i class="fa-solid fa-qrcode text-2xl mb-1"></i>
+                    <span class="text-xs font-bold">โอนเงิน</span>
+                </div>
+                <div class="payment-option rounded-2xl p-3 cursor-pointer select-none flex flex-col items-center justify-center gap-2 h-20" onclick="app.setPayment('รอชำระ', this)">
+                    <i class="fa-solid fa-clock-rotate-left text-2xl mb-1"></i>
+                    <span class="text-xs font-bold">รอชำระ</span>
+                </div>
+                <div class="payment-option rounded-2xl p-3 cursor-pointer select-none flex flex-col items-center justify-center gap-2 h-20" onclick="app.setPayment('อื่นๆ', this)">
+                    <i class="fa-solid fa-ellipsis text-2xl mb-1"></i>
+                    <span class="text-xs font-bold">อื่นๆ</span>
+                </div>
+            </div>
+            <div id="bank-selector-area" class="hidden mb-5 bg-blue-50/50 p-4 rounded-2xl border border-blue-100 relative z-10">
+                <div class="flex justify-between items-center mb-3">
+                    <p class="text-xs font-bold text-blue-600 uppercase flex items-center gap-2"><i class="fa-solid fa-bank"></i> เลือกบัญชีรับเงิน</p>
+                    <button onclick="ui.openModal('bank-modal')" class="text-[10px] bg-white text-blue-600 px-3 py-1 rounded-lg border border-blue-100 hover:bg-blue-50 font-bold shadow-sm">จัดการ</button>
+                </div>
+                <div id="bank-list-chips" class="flex flex-wrap gap-2">
+                    <div class="text-xs text-gray-400 italic w-full text-center py-2">ยังไม่มีบัญชี (กดจัดการเพื่อเพิ่ม)</div>
+                </div>
+            </div>
+
+            <div class="flex gap-3 relative z-10">
+                <button onclick="app.processCheckout()" class="flex-1 py-4 bg-slate-800 text-white rounded-2xl font-bold text-lg hover:bg-slate-900 shadow-xl shadow-slate-200 flex justify-center items-center gap-3 transition-all transform active:scale-95 group">
+                    <span>บันทึก & พิมพ์</span>
+                    <i class="fa-solid fa-print group-hover:rotate-12 transition-transform"></i>
+                </button>
+                <button id="line-share-btn" onclick="lineShare.openModal()" title="แชร์รูปใบเสร็จ" class="hidden w-16 bg-[#06C755] text-white rounded-2xl font-bold shadow-lg flex items-center justify-center transition-all hover:bg-[#05b54c] active:scale-95">
+                    <i class="fa-brands fa-line text-2xl"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div style="position:fixed; left:-9999px; top:0;">
+    <div id="receipt-render-area">
+        <div class="rec-header-row">
+            <div class="rec-header-left">
+                <div class="rec-title-th">ใบเสร็จรับเงิน</div>
+                <div class="rec-title-en">RECEIPT</div>
+                <div class="rec-meta"><b>เลขที่:</b> <span id="r-inv"></span><br><b>วันที่:</b> <span id="r-date"></span> <span id="r-time"></span></div>
+            </div>
+            <div class="rec-header-right">
+                <div class="rec-shop-name">ผลไม้ By เจ๊เนาว์</div>
+                <div class="rec-shop-info">ตลาดเมืองใหม่ จ.เชียงใหม่<br>โทร. 081-114-7477</div>
+            </div>
+        </div>
+        <div class="rec-customer-row"><div><b>ลูกค้า:</b> <span id="r-name"></span></div><div><b>ชำระโดย:</b> <span id="r-pay"></span></div></div>
+        <table class="rec-items-table">
+            <thead>
+                <tr>
+                    <th style="width:50%">รายการ</th>
+                    <th style="width:16%;text-align:right">ราคา</th>
+                    <th style="width:16%;text-align:center">จำนวน</th>
+                    <th style="width:18%;text-align:right">รวม (฿)</th>
+                </tr>
+            </thead>
+            <tbody id="r-body"></tbody>
+        </table>
+        
+        <div class="rec-total-box">
+            <div id="r-qr-section" class="hidden" style="text-align: center; margin-left: 15mm;">
+                <div style="font-size: 8.5pt; font-weight: bold; color: #059669; margin-bottom: 3px;">สแกนเพื่อชำระเงิน</div>
+                <canvas id="promptpay-qr" style="margin: 0 auto; display: block; width: 105px; height: 105px;"></canvas>
+            </div>
+
+            <table class="rec-total-table">
+                <tr><td>รวมเงินสินค้า:</td><td style="font-weight:700; color:#000; font-size:11pt;" id="r-sub"></td></tr>
+                <tr><td style="color:#1d4ed8">บวก ค่ามัดจำ:</td><td style="color:#1d4ed8; font-weight:700; font-size:11pt;">+<span id="r-dep"></span></td></tr>
+                <tr><td style="color:#b91c1c">ลบ ส่วนหักลด:</td><td style="color:#b91c1c; font-weight:700; font-size:11pt;">-<span id="r-disc"></span></td></tr>
+                <tr><td colspan="2"><div class="rec-net-price"><span id="r-total"></span></div></td></tr>
+            </table>
+        </div>
+        
+        <div id="r-debt-section" class="rec-debt-box hidden">
+            <div class="rec-debt-row"><span class="rec-debt-label">ยอดคงค้างเก่ายกมา:</span><span class="rec-debt-val" id="r-debt-old"></span></div>
+            <div class="rec-debt-row" style="color:#dc2626"><span class="rec-debt-label">ยอดคงค้างสุทธิ:</span><span class="rec-debt-val" id="r-debt-new" style="font-weight:700;"></span></div>
+        </div>
+        <div class="rec-footer-msg">ขอบคุณที่อุดหนุนครับ / Thank you<br>Powered by JAE-solution</div>
+    </div>
+
+    <!-- AREA FOR DEBT INVOICE A5 RENDER -->
+    <div id="debt-invoice-render-area">
+        <div class="rec-header-row" style="border-bottom-color: #dc2626;">
+            <div class="rec-header-left">
+                <div class="rec-title-th" style="color: #dc2626;">ใบแจ้งยอดค้างชำระ</div>
+                <div class="rec-title-en" style="color: #dc2626;">STATEMENT OF ACCOUNT</div>
+                <div class="rec-meta"><b>วันที่ออกเอกสาร:</b> <span id="di-date"></span></div>
+            </div>
+            <div class="rec-header-right">
+                <div class="rec-shop-name">ผลไม้ By เจ๊เนาว์</div>
+                <div class="rec-shop-info">ตลาดเมืองใหม่ จ.เชียงใหม่<br>โทร. 081-114-7477</div>
+            </div>
+        </div>
+        <div style="margin-bottom: 10px; padding: 6px 10px; background: #fef2f2; border: 1px solid #fee2e2; border-radius: 8px; font-size: 9.5pt; font-weight: bold; color: #991b1b; display: flex; justify-content: space-between;">
+            <span>ชื่อลูกค้า / ลูกหนี้: <span id="di-name"></span></span>
+            <span>จำนวนบิลค้าง: <span id="di-count"></span> บิล</span>
+        </div>
+        <table class="rec-items-table">
+            <thead>
+                <tr style="background-color: #f9fafb;">
+                    <th style="width:25%; text-align:center;">วันที่</th>
+                    <th style="width:35%; text-align:center;">เลขที่บิล</th>
+                    <th style="width:20%; text-align:right;">ยอดเดิม</th>
+                    <th style="width:20%; text-align:right;">คงค้าง</th>
+                </tr>
+            </thead>
+            <tbody id="di-body"></tbody>
+        </table>
+        <div style="display: flex; justify-content: flex-end; align-items: center; margin-top: 12px; padding-top: 8px; border-top: 2px double #374151;">
+            <div style="text-align: right;">
+                <div style="font-size: 10pt; font-weight: bold; color: #4b5563;">ยอดค้างชำระรวมทั้งสิ้น</div>
+                <div style="font-size: 20pt; font-weight: bold; color: #dc2626; border-bottom: 2px double #dc2626; padding-bottom: 2px; display: inline-block;" id="di-total">0.00 ฿</div>
+            </div>
+        </div>
+        <div class="rec-footer-msg">เอกสารนี้ออกโดยอัตโนมัติพบข้อผิดพลาดโปรดสอบถาม ขอบคุณที่อุดหนุนครับ / Thank you<br>Powered by JAE-solution</div>
+    </div>
+</div>
+
+<!-- Modal สำหรับแชร์ใบเสร็จเป็นรูปภาพ -->
+<div id="line-share-modal" class="hidden fixed inset-0 bg-slate-900/50 z-[9999] flex items-center justify-center p-4 backdrop-blur-sm">
+    <div class="bg-white rounded-3xl shadow-2xl w-full max-w-sm p-6">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="font-bold text-lg text-gray-800 flex items-center gap-2">
+                <span class="w-9 h-9 bg-[#06C755]/10 rounded-xl flex items-center justify-center">
+                    <i class="fa-solid fa-image text-[#06C755]"></i>
+                </span>
+                แชร์รูปภาพใบเสร็จ
+            </h3>
+            <button onclick="ui.closeModal('line-share-modal')" class="w-8 h-8 rounded-full bg-gray-100 text-gray-400 hover:bg-red-100 hover:text-red-400 flex items-center justify-center transition-colors">
+                <i class="fa-solid fa-times text-sm"></i>
+            </button>
+        </div>
+
+        <div class="bg-gray-100 rounded-xl p-2 mb-4 flex justify-center items-center overflow-hidden h-64 border border-gray-200 relative">
+            <img id="line-image-preview" src="" class="max-h-full object-contain shadow-sm hidden cursor-pointer" style="-webkit-touch-callout: default; pointer-events: auto;">
+            <div id="line-loading-text" class="text-sm font-bold text-gray-400 animate-pulse flex flex-col items-center gap-2">
+                <i class="fa-solid fa-circle-notch fa-spin text-2xl"></i>
+                กำลังเตรียมรูปภาพ...
+            </div>
+        </div>
+        
+        <div class="text-center mb-4 px-2 py-3 bg-amber-50 border border-amber-200 rounded-xl">
+            <p class="text-sm font-bold text-amber-600"><i class="fa-solid fa-hand-pointer"></i> แตะค้างที่รูปภาพด้านบน</p>
+            <p class="text-xs text-amber-700 mt-1">แล้วเลือก <b>"คัดลอก" (Copy)</b> เพื่อนำไปวางใน LINE</p>
+        </div>
+
+        <div class="space-y-3">
+            <button id="btn-share-api" class="line-btn hidden" onclick="lineShare.shareViaAPI()">
+                <i class="fa-solid fa-share-nodes text-lg"></i>
+                ส่งผ่านแอป (แชร์)
+            </button>
+            <button class="copy-btn !bg-blue-50 !text-blue-600 !border-blue-200 hover:!bg-blue-100" onclick="lineShare.downloadImage()">
+                <i class="fa-solid fa-download"></i>
+                บันทึกรูปลงเครื่อง (สำรอง)
+            </button>
+        </div>
+    </div>
+</div>
+
+<div id="settings-modal" class="hidden fixed inset-0 bg-slate-900/50 z-[70] flex items-center justify-center p-4 backdrop-blur-sm">
+    <div class="bg-white dark:bg-slate-800 rounded-3xl shadow-2xl w-full max-w-sm p-6 border border-white/50 dark:border-slate-700/50">
+        <h3 class="font-bold text-xl text-gray-800 dark:text-gray-200 mb-5 flex items-center gap-3">
+            <span class="w-10 h-10 bg-emerald-100 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 rounded-full flex items-center justify-center"><i class="fa-solid fa-gear"></i></span>
+            ตั้งค่าระบบ
+        </h3>
+        <div class="space-y-4">
+            <h4 class="text-sm font-bold text-gray-700 dark:text-gray-300 flex items-center gap-2">
+                <i class="fa-solid fa-print text-emerald-600"></i> การตั้งค่าเครื่องพิมพ์
+            </h4>
+            <div>
+                <label class="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase block mb-2">รูปแบบบิล / ใบเสร็จ</label>
+                <select id="printer-type-setting" class="custom-input w-full p-3 border border-gray-200 dark:border-slate-700 rounded-xl bg-gray-50 dark:bg-slate-900 text-sm font-medium">
+                    <option value="107mm">เครื่องพิมพ์ความร้อน (กว้าง 107mm) - ตัวใหญ่</option>
+                    <option value="a5">เครื่องพิมพ์ปกติ (A4/A5) - เลย์เอาต์เดิม</option>
+                </select>
+            </div>
+        </div>
+        <div class="flex gap-3 mt-6">
+            <button onclick="ui.closeModal('settings-modal')" class="flex-1 py-3 bg-gray-100 dark:bg-slate-700 rounded-xl text-gray-600 dark:text-slate-200 font-bold hover:bg-gray-200 dark:hover:bg-slate-600 transition-colors">ยกเลิก</button>
+            <button onclick="configManager.save()" class="flex-1 py-3 bg-emerald-600 text-white rounded-xl font-bold shadow-lg shadow-emerald-200 hover:bg-emerald-700 transition-all">บันทึก</button>
+        </div>
+    </div>
+</div>
+
+<div id="debt-modal" class="hidden fixed inset-0 bg-slate-900/40 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
+    <div class="bg-white rounded-3xl shadow-2xl w-full max-w-sm p-6 border border-white/50">
+        <h3 class="font-bold text-xl text-amber-600 mb-5 border-b pb-3 flex items-center gap-3">
+            <span class="w-10 h-10 bg-amber-100 rounded-full flex items-center justify-center"><i class="fa-solid fa-wallet"></i></span>
+            รับชำระหนี้ค้าง
+        </h3>
+        <div class="space-y-4">
+            <div class="flex gap-2">
+                <input id="debt-pay-name" list="customer-list" autocomplete="off" class="custom-input flex-1 p-3 border rounded-xl bg-gray-50" placeholder="ชื่อลูกค้า...">
+                <button onclick="app.checkDebtInModal()" class="bg-amber-100 text-amber-700 px-4 rounded-xl font-bold text-sm hover:bg-amber-200">เช็ค</button>
+            </div>
+            <div id="debt-display-area" class="hidden bg-red-50 p-5 rounded-2xl text-center border border-red-100 relative">
+                <p class="text-xs text-red-500 uppercase tracking-wide font-bold mb-1">ยอดหนี้ปัจจุบัน</p>
+                <p class="text-4xl font-bold text-red-600 tracking-tight" id="modal-debt-val">0.00</p>
+                
+                <!-- ปุ่มลัดพิมพ์/แชร์ใบแจ้งหนี้ / ใบแจ้งยอดค้างชำระ -->
+                <div class="flex gap-2 mt-3">
+                    <button onclick="app.printDebtStatement()" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-95">
+                        <i class="fa-solid fa-print"></i> พิมพ์ใบแจ้งหนี้
+                    </button>
+                    <button onclick="app.shareDebtStatement()" class="flex-1 bg-[#06C755] hover:bg-[#05b54c] text-white py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-95">
+                        <i class="fa-brands fa-line text-sm"></i> แชร์รูปใบแจ้งหนี้
+                    </button>
+                </div>
+
+                <div id="debt-breakdown" class="mt-4 text-left border-t border-red-200 pt-3 hidden max-h-40 overflow-y-auto"></div>
+            </div>
+            <div class="relative">
+                <label class="absolute -top-2.5 left-3 bg-white px-2 text-xs font-bold text-emerald-600">ยอดชำระ</label>
+                <input id="debt-pay-amt" type="number" class="custom-input w-full p-4 border border-emerald-200 rounded-2xl text-right text-2xl font-bold text-emerald-600" placeholder="0.00">
+            </div>
+            
+            <div class="mt-2">
+                <p class="text-xs font-bold text-gray-400 uppercase mb-2 tracking-wide">ช่องทางรับชำระ</p>
+                <div class="grid grid-cols-2 gap-3 mb-2">
+                    <div id="debt-pay-cash" class="payment-option active rounded-xl p-3 cursor-pointer select-none flex items-center justify-center gap-2" onclick="app.setDebtPayment('เงินสด')">
+                        <i class="fa-solid fa-money-bill-wave text-lg"></i>
+                        <span class="text-sm font-bold">เงินสด</span>
+                    </div>
+                    <div id="debt-pay-transfer" class="payment-option rounded-xl p-3 cursor-pointer select-none flex items-center justify-center gap-2" onclick="app.setDebtPayment('โอน')">
+                        <i class="fa-solid fa-qrcode text-lg"></i>
+                        <span class="text-sm font-bold">โอนเงิน</span>
+                    </div>
+                </div>
+                <div id="debt-bank-area" class="hidden bg-blue-50/50 p-3 rounded-xl border border-blue-100">
+                    <p class="text-[10px] font-bold text-blue-600 uppercase mb-2 flex items-center gap-1"><i class="fa-solid fa-bank"></i> เลือกบัญชีรับเงิน</p>
+                    <div id="debt-bank-chips" class="flex flex-wrap gap-2"></div>
+                </div>
+            </div>
+
+            <div class="flex gap-3 pt-3">
+                <button onclick="app.cancelDebtModal()" class="flex-1 py-3 bg-gray-100 rounded-xl text-gray-600 font-bold hover:bg-gray-200">ยกเลิก</button>
+                <button onclick="app.submitDebtPayment()" class="flex-1 py-3 bg-amber-500 text-white rounded-xl font-bold shadow-lg shadow-amber-200 hover:bg-amber-600 active:scale-95">บันทึก</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="product-modal" class="hidden fixed inset-0 bg-slate-900/40 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
+    <div class="bg-white dark:bg-slate-800 rounded-3xl shadow-2xl w-full max-w-xl p-6 border border-white/50 dark:border-slate-700/50">
+        <h3 class="font-bold text-lg text-blue-600 dark:text-blue-400 mb-4 border-b pb-2 flex items-center gap-2"><i class="fa-solid fa-box-open"></i> จัดการสินค้า & สต็อก</h3>
+        
+        <div class="space-y-3 mb-4 bg-blue-50/50 dark:bg-blue-950/20 p-4 rounded-2xl border border-blue-100 dark:border-blue-90 animate-fade-in">
+            <div class="grid grid-cols-3 gap-3">
+                <div class="col-span-2">
+                    <label class="text-[10px] font-bold text-gray-400 uppercase block mb-1">ชื่อสินค้า</label>
+                    <input id="new-prod-name" class="custom-input w-full p-2 border border-gray-200 dark:border-slate-700 rounded-lg text-sm" placeholder="เช่น ทุเรียนหมอนทอง">
+                </div>
+                <div>
+                    <label class="text-[10px] font-bold text-gray-400 uppercase block mb-1">จุดเตือนสต็อก (ใบ)</label>
+                    <input id="new-prod-threshold" type="number" step="1" class="custom-input w-full p-2 border border-gray-200 dark:border-slate-700 rounded-lg text-sm text-right" placeholder="0">
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="text-[10px] font-bold text-gray-400 block mb-1">ราคาต่อหน่วย (฿)</label>
+                    <input id="new-prod-price" type="number" class="custom-input w-full p-2 border border-gray-200 dark:border-slate-700 rounded-lg text-sm text-right font-semibold" placeholder="0">
+                </div>
+                <div>
+                    <label class="text-[10px] font-bold text-gray-400 block mb-1">จำนวนตะกร้าเริ่มต้น (ใบ)</label>
+                    <input id="new-prod-stock" type="number" min="0" class="custom-input w-full p-2 border border-gray-200 dark:border-slate-700 rounded-lg text-sm text-center" placeholder="เช่น 50">
+                </div>
+            </div>
+            <div class="flex justify-end pt-1">
+                <button onclick="app.addProduct()" class="w-full bg-blue-600 text-white p-2.5 rounded-lg hover:bg-blue-700 shadow-md font-bold text-sm h-[38px] flex items-center justify-center gap-1 transition-all active:scale-95"><i class="fa-solid fa-plus"></i> เพิ่มสินค้า</button>
+            </div>
+        </div>
+
+        <div class="max-h-64 overflow-y-auto border rounded-xl p-2 bg-gray-50 dark:bg-slate-900 border-gray-100 dark:border-slate-700">
+            <table class="w-full text-sm">
+                <thead>
+                    <tr class="text-xs text-gray-400 uppercase border-b border-gray-100 dark:border-slate-800">
+                        <th class="p-2 text-left">สินค้า</th>
+                        <th class="p-2 text-right">ราคา (฿)</th>
+                        <th class="p-2 text-right">สต็อก (ใบ)</th>
+                        <th class="p-2 text-center w-12"></th>
+                    </tr>
+                </thead>
+                <tbody id="prod-list" class="divide-y text-slate-700 dark:text-slate-300 divide-gray-100 dark:divide-slate-800"></tbody>
+            </table>
+        </div>
+        
+        <button onclick="ui.closeModal('product-modal')" class="mt-5 w-full py-2.5 bg-gray-100 dark:bg-slate-700 rounded-xl text-gray-600 dark:text-slate-200 text-sm font-bold hover:bg-gray-200 transition-colors">ปิดหน้าต่าง</button>
+    </div>
+</div>
+
+<div id="bank-modal" class="hidden fixed inset-0 bg-slate-900/40 z-[60] flex items-center justify-center p-4 backdrop-blur-sm">
+    <div class="bg-white rounded-3xl shadow-2xl w-full max-w-md p-6">
+        <div class="flex justify-between items-center mb-4 border-b pb-2">
+            <h3 class="font-bold text-lg text-blue-600 flex items-center gap-2"><i class="fa-solid fa-building-columns"></i> จัดการบัญชี</h3>
+            <button onclick="app.forceLoadBanks(this)" class="text-[10px] bg-blue-50 text-blue-600 px-2.5 py-1.5 rounded-lg border border-blue-100 hover:bg-blue-100 font-bold shadow-sm transition-colors"><i class="fa-solid fa-cloud-arrow-down"></i> ดึงจากชีตใหม่</button>
+        </div>
+        <div class="space-y-3 mb-4 bg-blue-50 p-4 rounded-xl border border-blue-100">
+            <input id="new-bank-name" class="custom-input w-full p-2 border rounded-lg text-sm" placeholder="ชื่อธนาคาร (เช่น กสิกร, ไทยพาณิชย์)">
+            <input id="new-bank-promptpay" class="custom-input w-full p-2 border rounded-lg text-sm mt-2" placeholder="เบอร์พร้อมเพย์ / เลขบัตร ปชช. (ถ้ามี)">
+            <button onclick="app.addBank()" class="w-full bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700 shadow-md font-bold text-sm mt-2"><i class="fa-solid fa-plus"></i> เพิ่มบัญชี</button>
+        </div>
+        <div class="max-h-64 overflow-y-auto border rounded-xl p-2 bg-white">
+            <table class="w-full text-sm">
+                <thead class="bg-gray-100 text-gray-500 font-semibold rounded-lg"><tr><th class="p-2 text-left rounded-l-lg">ชื่อธนาคาร</th><th class="w-10 rounded-r-lg"></th></tr></thead>
+                <tbody id="bank-list-manage" class="divide-y text-slate-700"></tbody>
+            </table>
+        </div>
+        <button onclick="ui.closeModal('bank-modal')" class="mt-5 w-full py-2.5 bg-gray-100 rounded-xl text-gray-600 text-sm font-bold hover:bg-gray-200">ปิดหน้าต่าง</button>
+    </div>
+</div>
+
+<div id="report-modal" class="hidden fixed inset-0 bg-slate-900/40 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
+    <div class="bg-white rounded-3xl shadow-2xl w-full max-w-6xl h-[90vh] flex flex-col overflow-hidden">
+        <div class="p-5 border-b flex justify-between items-center bg-white">
+            <h3 class="font-bold text-2xl text-purple-700 flex items-center gap-3">
+                <span class="w-10 h-10 bg-purple-100 rounded-xl flex items-center justify-center"><i class="fa-solid fa-chart-pie"></i></span>
+                <span id="report-title-text">รายงานยอดขาย</span>
+            </h3>
+            <div class="flex items-center gap-3">
+                <div class="flex items-center bg-blue-50 rounded-xl border border-blue-100 p-1 shadow-sm">
+                    <input type="date" id="print-specific-date" class="bg-transparent border-none text-blue-800 text-sm font-bold focus:ring-0 outline-none cursor-pointer px-2" title="เลือกวันที่ต้องการพิมพ์">
+                    <button onclick="app.printDailyReport()" class="bg-blue-600 text-white px-3 py-1.5 rounded-lg text-sm font-bold hover:bg-blue-700 transition-colors flex items-center gap-2 shadow">
+                        <i class="fa-solid fa-print"></i> <span class="hidden md:inline">พิมพ์รายวัน</span>
+                    </button>
+                </div>
+                <button onclick="app.openDashboard()" class="bg-indigo-50 text-indigo-600 px-4 py-2.5 rounded-xl text-sm font-bold hover:bg-indigo-100 transition-colors flex items-center gap-2 border border-indigo-100 shadow-sm">
+                    <i class="fa-solid fa-chart-line"></i> <span class="hidden sm:inline">วิเคราะห์ธุรกิจ (Dashboard)</span>
+                </button>
+                <button onclick="ui.closeModal('report-modal')" class="w-10 h-10 rounded-full bg-gray-100 hover:bg-red-100 text-gray-400 hover:text-red-500 text-xl flex items-center justify-center transition-colors"><i class="fa-solid fa-times"></i></button>
+            </div>
+        </div>
+        <div class="p-6 overflow-y-auto flex-1 bg-gray-50">
+            <div class="flex gap-2 mb-6 border-b border-gray-200 pb-2">
+                <button id="tab-sales-report" class="px-5 py-2.5 text-sm font-bold border-b-2 border-purple-600 text-purple-700 flex items-center gap-2" onclick="app.switchReportTab('sales')">
+                    <i class="fa-solid fa-cart-shopping"></i> รายงานยอดขาย
+                </button>
+                <button id="tab-stock-report" class="px-5 py-2.5 text-sm font-bold border-b-2 border-transparent text-gray-500 hover:text-purple-600 flex items-center gap-2 transition-all" onclick="app.switchReportTab('stock')">
+                    <i class="fa-solid fa-warehouse"></i> สต็อกคงเหลือแบบละเอียด
+                </button>
+            </div>
+
+            <div id="sales-report-content" class="space-y-6 animate-fade-in">
+                <div class="bg-white p-5 rounded-2xl border border-gray-200 shadow-sm space-y-4">
+                    <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                        <div class="col-span-1 md:col-span-2">
+                            <label class="text-xs font-bold text-gray-400 block mb-1 uppercase">ค้นหา (ชื่อ/เลขบิล)</label>
+                            <div class="relative">
+                                <i class="fa-solid fa-search absolute left-3 top-3 text-gray-300"></i>
+                                <input type="text" id="rpt-search" placeholder="พิมพ์เพื่อค้นหา..." class="p-2.5 pl-10 border rounded-xl w-full text-sm bg-gray-50 focus:bg-white" onkeyup="app.renderReportTable()">
+                            </div>
+                        </div>
+                        <div>
+                            <label class="text-xs font-bold text-gray-400 block mb-1 uppercase">บัญชีรับเงิน</label>
+                            <select id="rpt-bank-filter" class="p-2.5 border rounded-xl w-full text-sm bg-gray-50 focus:bg-white" onchange="app.renderReportTable()"></select>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <div class="flex-1">
+                            <label class="text-xs font-bold text-gray-400 block mb-1 uppercase">ตั้งแต่วันที่</label>
+                            <input type="date" id="rpt-start-date" class="p-2.5 border rounded-xl w-full text-sm bg-gray-50" onchange="app.renderReportTable()">
+                        </div>
+                        <div class="text-gray-300 self-end pb-3"><i class="fa-solid fa-arrow-right"></i></div>
+                        <div class="flex-1">
+                            <label class="text-xs font-bold text-gray-400 block mb-1 uppercase">ถึงวันที่</label>
+                            <input type="date" id="rpt-end-date" class="p-2.5 border rounded-xl w-full text-sm bg-gray-50" onchange="app.renderReportTable()">
+                        </div>
+                        <div class="self-end">
+                            <button onclick="app.clearReportFilters()" class="px-5 py-2.5 bg-gray-200 text-gray-600 rounded-xl text-sm hover:bg-gray-300 font-bold">ล้างค่า</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                    <div class="bg-white p-5 rounded-2xl border border-indigo-100 shadow-sm relative overflow-hidden">
+                        <div class="flex justify-between items-center relative z-10">
+                            <p class="text-[10px] text-indigo-500 font-bold uppercase tracking-wide">ยอดขายเดือนนี้</p>
+                            <button onclick="app.toggleCard('month')" class="text-indigo-300 hover:text-indigo-600 transition-colors"><i class="fa-solid fa-eye-slash" id="icon-month"></i></button>
+                        </div>
+                        <p class="text-2xl font-bold text-indigo-700 mt-1 relative z-10" id="rpt-month">******</p>
+                    </div>
+                    <div class="bg-white p-5 rounded-2xl border border-blue-100 shadow-sm relative overflow-hidden">
+                        <div class="flex justify-between items-center relative z-10">
+                            <p class="text-[10px] text-blue-500 font-bold uppercase tracking-wide">ยอดขายสัปดาห์นี้</p>
+                            <button onclick="app.toggleCard('week')" class="text-blue-300 hover:text-blue-600 transition-colors"><i class="fa-solid fa-eye-slash" id="icon-week"></i></button>
+                        </div>
+                        <p class="text-2xl font-bold text-blue-700 mt-1 relative z-10" id="rpt-week">******</p>
+                    </div>
+                    <div class="bg-white p-5 rounded-2xl border border-emerald-100 shadow-sm relative overflow-hidden">
+                        <div class="flex justify-between items-center relative z-10">
+                            <p class="text-[10px] text-emerald-500 font-bold uppercase tracking-wide">ยอดขายวันนี้</p>
+                            <button onclick="app.toggleCard('today')" class="text-emerald-300 hover:text-emerald-600 transition-colors"><i class="fa-solid fa-eye-slash" id="icon-today"></i></button>
+                        </div>
+                        <p class="text-2xl font-bold text-emerald-700 mt-1 relative z-10" id="rpt-today">******</p>
+                    </div>
+                    <div class="bg-amber-50 p-5 rounded-2xl border border-amber-200 shadow-sm relative overflow-hidden">
+                        <div class="flex justify-between items-center relative z-10">
+                            <p class="text-[10px] text-amber-600 font-bold uppercase tracking-wide">ยอดรวม (Filtered)</p>
+                            <button onclick="app.toggleCard('filter')" class="text-amber-300 hover:text-amber-600 transition-colors"><i class="fa-solid fa-eye-slash" id="icon-filter"></i></button>
+                        </div>
+                        <p class="text-2xl font-bold text-amber-700 mt-1 relative z-10" id="rpt-filter-total">******</p>
+                    </div>
+                </div>
+                <div id="rpt-container" class="space-y-6"></div>
+            </div>
+
+            <div id="stock-report-content" class="hidden space-y-6 animate-fade-in">
+                <div class="flex justify-between items-center bg-white p-5 rounded-2xl border border-gray-200 shadow-sm">
+                    <div>
+                        <h4 class="font-extrabold text-slate-800 text-base">รายงานสต็อกคงเหลือ</h4>
+                        <p class="text-xs text-slate-500 font-semibold mt-0.5">แสดงจำนวนตะกร้าที่เหลืออยู่</p>
+                    </div>
+                    <button onclick="app.renderStockReport(); Swal.fire({icon: 'success', title: 'รีเฟรชสต็อกแล้ว', timer: 1000, showConfirmButton: false})" class="bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs px-4 py-2.5 rounded-xl shadow-md transition-all active:scale-95 flex items-center gap-1.5">
+                        <i class="fa-solid fa-arrows-rotate"></i> รีเฟรช
+                    </button>
+                </div>
+                <div id="stock-report-list" class="space-y-6"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="analysis-modal" class="hidden fixed inset-0 bg-slate-900/50 z-[60] flex items-center justify-center p-4 backdrop-blur-sm">
+    <div class="bg-slate-50 rounded-3xl shadow-2xl w-full max-w-7xl h-[95vh] flex flex-col overflow-hidden">
+        
+        <div class="p-5 bg-white border-b flex justify-between items-center z-10 shadow-sm">
+            <div class="flex flex-col">
+                <h3 class="font-bold text-2xl text-indigo-700 flex items-center gap-3">
+                    <span class="w-10 h-10 bg-indigo-100 rounded-xl flex items-center justify-center shadow-inner"><i class="fa-solid fa-chart-simple"></i></span>
+                    วิเคราะห์ยอดขายและธุรกิจ
+                </h3>
+                <p class="text-xs text-gray-500 font-medium ml-14 mt-1">Executive Summary & Analytics</p>
+            </div>
+            <button onclick="ui.closeModal('analysis-modal')" class="w-10 h-10 rounded-full bg-gray-100 hover:bg-red-100 text-gray-400 hover:text-red-500 text-xl flex items-center justify-center transition-colors"><i class="fa-solid fa-times"></i></button>
+        </div>
+
+        <div class="bg-white px-6 py-3 border-b flex flex-wrap gap-3 items-center text-sm z-10 relative">
+            <span class="font-bold text-gray-500 mr-1"><i class="fa-solid fa-filter"></i> ช่วงเวลา:</span>
+            <button onclick="app.setDashFilter('today')" id="btn-dash-today" class="dash-btn-filter px-3 py-1.5 rounded-full border bg-gray-50 text-gray-600 hover:bg-indigo-50 font-medium transition-colors">วันนี้</button>
+            <button onclick="app.setDashFilter('week')" id="btn-dash-week" class="dash-btn-filter px-3 py-1.5 rounded-full border bg-gray-50 text-gray-600 hover:bg-indigo-50 font-medium transition-colors">7 วันล่าสุด</button>
+            <button onclick="app.setDashFilter('month')" id="btn-dash-month" class="dash-btn-filter px-3 py-1.5 rounded-full border bg-indigo-50 text-indigo-600 border-indigo-200 font-bold shadow-sm transition-colors">เดือนนี้</button>
+            <button onclick="app.setDashFilter('year')" id="btn-dash-year" class="dash-btn-filter px-3 py-1.5 rounded-full border bg-gray-50 text-gray-600 hover:bg-indigo-50 font-medium transition-colors">ปีนี้ (YTD)</button>
+            
+            <div class="flex items-center gap-1">
+                <input type="date" id="dash-start-date" class="border rounded-lg px-2 py-1 text-xs text-gray-600" onchange="app.setDashFilter('custom')">
+                <span class="text-gray-400">-</span>
+                <input type="date" id="dash-end-date" class="border rounded-lg px-2 py-1 text-xs text-gray-600" onchange="app.setDashFilter('custom')">
+            </div>
+
+            <div class="ml-auto flex flex-wrap items-center gap-3 border-l pl-3">
+                <div class="flex items-center gap-2">
+                    <span class="font-bold text-gray-500 text-xs"><i class="fa-solid fa-apple-whole text-emerald-500"></i> ชนิดผลไม้:</span>
+                    <select id="dash-fruit-filter" class="border rounded-lg px-3 py-1.5 text-xs text-gray-700 bg-white font-medium focus:ring-2 focus:ring-emerald-500 outline-none max-w-[160px]" onchange="app.renderDashboardFromFilter()">
+                        <option value="">ทั้งหมด (ทุกชนิด)</option>
+                    </select>
+                </div>
+                <div class="flex items-center gap-2 border-l pl-3">
+                    <span class="font-bold text-gray-500 text-xs"><i class="fa-solid fa-user-tag text-indigo-500"></i> ลูกค้า:</span>
+                    <input type="text" id="dash-customer-filter" list="dash-customer-list" placeholder="พิมพ์หรือเลือกชื่อ..." 
+                           class="border rounded-lg px-3 py-1.5 text-xs text-gray-700 bg-white font-medium focus:ring-2 focus:ring-indigo-500 outline-none w-36" 
+                           oninput="app.renderDashboardFromFilter()">
+                    <datalist id="dash-customer-list"></datalist>
+                </div>
+            </div>
+        </div>
+
+        <div class="flex-1 overflow-y-auto p-6 space-y-6">
+            <div class="grid grid-cols-2 md:grid-cols-5 gap-4">
+                <div class="dash-card flex flex-col justify-between">
+                    <i class="fa-solid fa-coins dash-icon-bg text-emerald-500"></i>
+                    <p class="text-xs text-emerald-600 font-bold uppercase mb-1">ยอดขายรวม</p>
+                    <h4 class="text-2xl font-bold text-gray-800 flex flex-wrap items-center gap-2">
+                        <span id="dash-kpi-revenue">0</span>
+                        <span id="dash-trend-rev" class="text-[10px] font-bold px-1.5 py-0.5 rounded-md">-</span>
+                    </h4>
+                    <p class="text-[10px] text-gray-400 mt-1" id="dash-kpi-rev-sub">บาท (ไม่รวมรับชำระหนี้)</p>
+                </div>
+                <div class="dash-card flex flex-col justify-between">
+                    <i class="fa-solid fa-boxes-stacked dash-icon-bg text-blue-500"></i>
+                    <p class="text-xs text-blue-600 font-bold uppercase mb-1">ปริมาณรวม</p>
+                    <h4 class="text-2xl font-bold text-gray-800 flex flex-wrap items-center gap-2">
+                        <span id="dash-kpi-volume">0</span>
+                        <span id="dash-trend-vol" class="text-[10px] font-bold px-1.5 py-0.5 rounded-md">-</span>
+                    </h4>
+                    <p class="text-[10px] text-gray-400 mt-1">หน่วย (กก.)</p>
+                </div>
+                <div class="dash-card flex flex-col justify-between">
+                    <i class="fa-solid fa-tags dash-icon-bg text-purple-500"></i>
+                    <p class="text-xs text-purple-600 font-bold uppercase mb-1">ราคาเฉลี่ยต่อหน่วย</p>
+                    <h4 class="text-2xl font-bold text-gray-800 flex flex-wrap items-center gap-2">
+                        <span id="dash-kpi-avgprice">0</span>
+                    </h4>
+                    <div class="mt-1 flex items-center justify-between text-[10px] text-gray-500 bg-gray-50 px-2 py-1 rounded">
+                        <span>ต่ำสุด: <b id="dash-min-price" class="text-red-500">0</b></span>
+                        <span>สูงสุด: <b id="dash-max-price" class="text-emerald-500">0</b></span>
+                    </div>
+                </div>
+                <div class="dash-card border-amber-200 bg-amber-50/30 flex flex-col justify-between">
+                    <i class="fa-solid fa-hand-holding-dollar dash-icon-bg text-amber-500"></i>
+                    <p class="text-xs text-amber-600 font-bold uppercase mb-1">หนี้คงค้างสะสม</p>
+                    <h4 class="text-2xl font-bold text-red-600" id="dash-kpi-debt">0</h4>
+                    <p class="text-[10px] text-gray-500 mt-1">เงินที่จมอยู่กับลูกหนี้ทั้งหมด</p>
+                </div>
+                <div class="dash-card bg-emerald-50/50 flex flex-col justify-between border border-emerald-100">
+                    <i class="fa-solid fa-sack-dollar dash-icon-bg text-emerald-400"></i>
+                    <p class="text-xs text-emerald-700 font-bold uppercase mb-1">กระแสเงินสดรับ</p>
+                    <h4 class="text-2xl font-bold text-emerald-700 flex flex-wrap items-center gap-2 mb-1">
+                        <span id="dash-kpi-cash">0</span>
+                        <span id="dash-trend-cash" class="text-[10px] font-bold px-1.5 py-0.5 rounded-md">-</span>
+                    </h4>
+                    <div class="mt-auto text-[9px] text-emerald-800 bg-emerald-100/50 px-2 py-1 rounded space-y-0.5 font-medium">
+                        <div class="flex justify-between border-b border-emerald-200/50 pb-0.5"><span>ขายสด/โอน:</span><span id="dash-cash-sales">0</span></div>
+                        <div class="flex justify-between pt-0.5"><span>ตามหนี้เก่า:</span><span id="dash-cash-debt">0</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div class="lg:col-span-2 dash-card flex flex-col">
+                    <h4 class="text-sm font-bold text-gray-700 mb-4"><i class="fa-solid fa-chart-area text-indigo-500 mr-2"></i>แนวโน้มยอดขายและปริมาณ (Trend)</h4>
+                    <div class="flex-1 relative min-h-[250px]">
+                        <canvas id="dashTrendChart"></canvas>
+                    </div>
+                </div>
+                <div class="dash-card flex flex-col">
+                    <h4 class="text-sm font-bold text-gray-700 mb-4"><i class="fa-solid fa-chart-pie text-amber-500 mr-2"></i>สัดส่วนการรับเงิน / หนี้ที่เหลือจริง</h4>
+                    <div class="flex-1 relative min-h-[200px] flex items-center justify-center">
+                        <canvas id="dashPaymentChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+                <div class="dash-card !overflow-visible">
+                <h4 class="text-sm font-bold text-gray-700 mb-4 border-b pb-2"><i class="fa-solid fa-crown text-yellow-500 mr-2"></i>Top 10 ลูกค้า (ตามช่วงเวลา)</h4>
+                <div class="overflow-visible">
+                    <table class="w-full text-sm text-left">
+                            <thead class="text-xs text-gray-400 uppercase bg-gray-50">
+                                <tr>
+                                    <th class="px-3 py-2 rounded-l-lg">ชื่อลูกค้า</th>
+                                    <th class="px-3 py-2 text-right">ยอดซื้อ</th>
+                                    <th class="px-3 py-2 text-center">ปริมาณ</th>
+                                    <th class="px-3 py-2 text-center rounded-r-lg">วิธีจ่ายเงิน</th>
+                                </tr>
+                            </thead>
+                            <tbody id="dash-top-customers" class="divide-y divide-gray-100">
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                
+                <div class="dash-card border-red-100">
+                    <h4 class="text-sm font-bold text-red-600 mb-4 border-b border-red-50 pb-2"><i class="fa-solid fa-triangle-exclamation mr-2"></i>ลูกหนี้ค้างชำระ (AR Aging)</h4>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm text-left">
+                            <thead class="text-xs text-red-400 uppercase bg-red-50">
+                                <tr>
+                                    <th class="px-3 py-2 rounded-l-lg">ชื่อลูกค้า</th>
+                                    <th class="px-3 py-2 text-right text-red-600">ยอดหนี้สะสม</th>
+                                    <th class="px-3 py-2 text-center text-blue-600">จำนวนบิลค้าง</th>
+                                    <th class="px-3 py-2 text-center rounded-r-lg">ค้างชำระ (วัน)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="dash-top-debtors" class="divide-y divide-red-50">
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 pb-6">
+                <div class="dash-card border-blue-100">
+                    <h4 class="text-sm font-bold text-blue-600 mb-4 border-b border-blue-50 pb-2"><i class="fa-solid fa-money-check-dollar mr-2"></i>สรุปยอดเงินโอนเข้าบัญชี (ในรอบเวลา)</h4>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm text-left">
+                            <thead class="text-xs text-blue-500 uppercase bg-blue-50">
+                                <tr>
+                                    <th class="px-3 py-2 rounded-l-lg">บัญชีรับเงิน</th>
+                                    <th class="px-3 py-2 text-center">จำนวนรายการ</th>
+                                    <th class="px-3 py-2 text-right rounded-r-lg">ยอดเงินรวม (฿)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="dash-bank-transfers" class="divide-y divide-blue-50">
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="mt-3 text-[9px] text-gray-500 bg-gray-50 p-2 rounded border border-gray-100 leading-relaxed">
+                        <b class="text-gray-700 block mb-1"><i class="fa-solid fa-circle-info text-blue-400"></i> ระบบเตือนก่อนทะลุเกณฑ์ภาษี (ต่อปี):</b>
+                        <span class="text-orange-500 font-bold">■ เสี่ยงสูง (ส้ม):</span> โอน &ge; 2,900 ครั้ง <span class="text-gray-400">หรือ</span> (&ge; 360 ครั้ง + ยอด &ge; 1.8 ล.)<br>
+                        <span class="text-red-500 font-bold">■ อันตราย (แดง):</span> โอน &ge; 2,930 ครั้ง <span class="text-gray-400">หรือ</span> (&ge; 380 ครั้ง + ยอด &ge; 1.9 ล.)
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="loader" class="hidden fixed inset-0 bg-white/90 z-[100] flex flex-col items-center justify-center backdrop-blur-sm">
+    <div class="w-16 h-16 border-4 border-emerald-100 border-t-emerald-600 rounded-full animate-spin shadow-lg"></div>
+    <p class="mt-4 text-emerald-700 font-bold animate-pulse text-lg">กำลังดำเนินการ...</p>
+</div>
+
+<script src="js/app.js"></script>
+</body>
+</html>
