@@ -1,0 +1,36 @@
+{
+  "name": "ผลไม้ By เจ๊เนาว์ - ระบบจัดการหน้าร้าน",
+  "short_name": "เจ๊เนาว์ POS",
+  "description": "ระบบจัดการหน้าร้าน ผลไม้ By เจ๊เนาว์ ตลาดเมืองใหม่ จ.เชียงใหม่",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#065f46",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
